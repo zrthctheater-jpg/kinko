@@ -79,7 +79,7 @@ async function render() {
   $('grid').replaceChildren(...items.map(m => {
     const b = document.createElement('button'); b.className = 'cell';
     if (m.thumb) { const i = new Image(); i.src = m.thumb; i.alt = m.name; b.append(i); }
-    else b.textContent = (m.type.startsWith('video') ? '🎬 ' : m.type.startsWith('audio') ? '🎵 ' : '🖼 ') + m.name;
+    else b.textContent = (m.type.startsWith('video') ? '🎬 ' : m.type.startsWith('audio') ? '🎵 ' : m.type.startsWith('image') ? '🖼 ' : '📄 ') + m.name;
     b.onclick = () => view(m).catch(() => { $('status').textContent = '開けませんでした'; });
     return b;
   }));
@@ -92,8 +92,10 @@ async function view(m) {
   closeViewer();
   const file = new File(parts, m.name, { type: m.type });
   const url = URL.createObjectURL(file); urls.push(url);
-  const el = document.createElement(m.type.startsWith('video') ? 'video' : m.type.startsWith('audio') ? 'audio' : 'img');
-  el.src = url; el.controls = true; el.playsInline = true;
+  const kind = m.type.split('/')[0];
+  const el = document.createElement(kind === 'video' ? 'video' : kind === 'audio' ? 'audio' : kind === 'image' ? 'img' : 'p');
+  if (el.tagName === 'P') el.textContent = `${m.name}：ここでは表示できません。「書き出す」で開いてください。`;
+  if (el.tagName !== 'P') el.src = url; el.controls = true; el.playsInline = true;
   current = { ...m, file };
   $('media').replaceChildren(el); $('viewer').hidden = false;
 }
