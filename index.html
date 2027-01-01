@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' blob: data:; media-src blob:; style-src 'self' 'unsafe-inline'; object-src 'none'; form-action 'none'; base-uri 'none'">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="金庫">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon.png">
+<title>金庫</title>
+<style>
+:root{color-scheme:dark}
+body{margin:0;background:#111;color:#eee;font:16px -apple-system,sans-serif;padding:calc(env(safe-area-inset-top) + 16px) 16px calc(env(safe-area-inset-bottom) + 16px)}
+button,input,.btn{font:inherit;border-radius:10px;border:0;padding:12px 16px;background:#333;color:#eee}
+input[type=text]{width:100%;box-sizing:border-box;-webkit-text-security:disc;margin:6px 0}
+.primary{background:#2563eb}.danger{background:#7f1d1d}
+#gate{max-width:360px;margin:12vh auto}
+#grid{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;margin-top:12px}
+.cell{aspect-ratio:1;padding:0;overflow:hidden;font-size:12px;word-break:break-all}
+.cell img{width:100%;height:100%;object-fit:cover}
+#viewer{position:fixed;inset:0;background:#000;display:flex;flex-direction:column;padding:env(safe-area-inset-top) 12px env(safe-area-inset-bottom)}
+#media{flex:1;min-height:0;display:flex;align-items:center;justify-content:center}
+#media img,#media video{max-width:100%;max-height:100%}
+#viewer nav,header{display:flex;gap:8px;justify-content:space-between;padding:8px 0}
+[hidden]{display:none!important}
+.note{color:#aaa;font-size:13px}
+</style>
+</head>
+<body>
+<section id="gate">
+  <h1>金庫</h1>
+  <p id="gateNote" class="note"></p>
+  <input id="pass" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="パスコード">
+  <input id="pass2" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="もう一度" hidden>
+  <button id="go" class="primary"></button>
+  <p id="msg" class="note"></p>
+</section>
+<main id="app" hidden>
+  <header><label class="btn primary">追加<input id="add" type="file" accept="image/*,video/*,audio/*" multiple hidden></label><button id="lockBtn">ロック</button></header>
+  <p id="status" class="note"></p>
+  <div id="grid"></div>
+</main>
+<div id="viewer" hidden>
+  <nav><button id="close">閉じる</button><button id="share">書き出す</button><button id="del" class="danger">削除</button></nav>
+  <div id="media"></div>
+</div>
+<script src="app.js"></script>
+</body>
+</html>
