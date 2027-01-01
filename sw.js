@@ -1,4 +1,4 @@
-const C = 'vault-v4', F = ['./', 'index.html', 'app.js', 'manifest.webmanifest', 'icon.png'];
+const C = 'vault-v5', F = ['./', 'index.html', 'app.js', 'manifest.webmanifest', 'icon.png'];
 self.addEventListener('install', e => e.waitUntil(caches.open(C)
   .then(c => c.addAll(F.map(u => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(caches.keys()

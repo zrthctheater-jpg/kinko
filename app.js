@@ -253,9 +253,16 @@ $('add').onchange = async e => {
 };
 $('lockBtn').onclick = lock;
 $('close').onclick = closeViewer;
-$('share').onclick = () => navigator.share?.({ files: [current.file] }).catch(() => {});
+$('share').onclick = async () => {
+  picking = true;
+  try { await navigator.share?.({ files: [current.file] }); } catch {}
+  picking = false;
+};
 $('del').onclick = async () => {
-  if (!confirm('この1件を削除します。元に戻せません。')) return;
+  picking = true;
+  const yes = confirm('この1件を削除します。元に戻せません。');
+  picking = false;
+  if (!yes) return;
   const { id, count } = current;
   const t = db.transaction(['meta', 'chunks'], 'readwrite');
   t.objectStore('meta').delete(id);
@@ -268,5 +275,14 @@ document.addEventListener('visibilitychange', () => {
   document.body.style.visibility = 'hidden';
   if (!busy) lock();
 });
+// アプリ切り替え画面に入った時点でロックする。ファイル選択・共有・確認の表示中は除く
+let picking = false;
+document.addEventListener('pointerdown', () => { picking = false; }, true);
+$('add').addEventListener('click', () => { picking = true; });
+$('add').addEventListener('cancel', () => { picking = false; });
+$('add').addEventListener('change', () => { picking = false; });
+const leave = () => { if (master && !busy && !picking) lock(); };
+window.addEventListener('blur', leave);
+window.addEventListener('pagehide', leave);
 openDB().then(d => { db = d; return gate(); });
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
