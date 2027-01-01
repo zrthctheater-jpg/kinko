@@ -285,4 +285,11 @@ const leave = () => { if (master && !busy && !picking) lock(); };
 window.addEventListener('blur', leave);
 window.addEventListener('pagehide', leave);
 openDB().then(d => { db = d; return gate(); });
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
+// 新しい版があれば取り込んで読み込み直す（作業中は次の起動まで待つ）
+if ('serviceWorker' in navigator) {
+  const had = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (had && !busy && !picking) location.reload(); });
+  navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => {
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) reg.update().catch(() => {}); });
+  });
+}
