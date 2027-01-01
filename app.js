@@ -45,15 +45,93 @@ async function unlock(pass) {
   master = await masterFrom(raw);
 }
 
+// 撮影日時：写真はEXIF、動画はmvhd、次にファイル名から読む
+function exifDate(u) {
+  const v = new DataView(u.buffer, u.byteOffset, u.byteLength);
+  for (let i = u.indexOf(0x45); i >= 0 && i + 14 < u.length; i = u.indexOf(0x45, i + 1)) {
+    if (u[i + 1] !== 0x78 || u[i + 2] !== 0x69 || u[i + 3] !== 0x66 || u[i + 4] || u[i + 5]) continue;
+    const base = i + 6, le = u[base] === 0x49;
+    if (!le && u[base] !== 0x4d) continue;
+    try {
+      const u16 = o => v.getUint16(base + o, le), u32 = o => v.getUint32(base + o, le);
+      const ifd = o => { const m = {}; for (let n = 0; n < u16(o); n++) { const e = o + 2 + n * 12; m[u16(e)] = u32(e + 8); } return m; };
+      const root = ifd(u32(4)), sub = root[0x8769] ? ifd(root[0x8769]) : {};
+      const at = sub[0x9003] || root[0x0132];
+      if (!at) continue;
+      const t = String.fromCharCode(...u.subarray(base + at, base + at + 19)).match(/^(\d{4}):(\d\d):(\d\d) (\d\d):(\d\d):(\d\d)/);
+      if (t && +t[1] > 1970) return new Date(t[1], t[2] - 1, t[3], t[4], t[5], t[6]).getTime();
+    } catch {}
+  }
+  return null;
+}
+function mvhdDate(u) {
+  const v = new DataView(u.buffer, u.byteOffset, u.byteLength);
+  const find = (from, to, name) => {
+    for (let o = from; o + 8 <= to;) {
+      let size = v.getUint32(o), head = 8;
+      if (size === 1) { size = Number(v.getBigUint64(o + 8)); head = 16; } else if (size === 0) size = to - o;
+      if (size < head) return null;
+      if (String.fromCharCode(...u.subarray(o + 4, o + 8)) === name) return [o + head, Math.min(o + size, to)];
+      o += size;
+    }
+    return null;
+  };
+  try {
+    const moov = find(0, u.length, 'moov'), mvhd = moov && find(moov[0], moov[1], 'mvhd');
+    if (!mvhd) return null;
+    const p = mvhd[0], sec = u[p] === 1 ? Number(v.getBigUint64(p + 4)) : v.getUint32(p + 4);
+    const ms = (sec - 2082844800) * 1000;
+    return ms > 0 ? ms : null;
+  } catch { return null; }
+}
+function nameDate(name) {
+  const t = name.match(/(20\d\d)(\d\d)(\d\d)[_-](\d\d)(\d\d)(\d\d)/);
+  if (!t) return null;
+  const a = [+t[1], t[2] - 1, +t[3], +t[4], +t[5], +t[6]];
+  return name.startsWith('PXL_') ? Date.UTC(...a) : new Date(...a).getTime();
+}
+async function takenDate(file) {
+  let found = null;
+  if (/^(image|video)\//.test(file.type)) {
+    const u = new Uint8Array(await file.arrayBuffer());
+    found = file.type.startsWith('image/') ? exifDate(u) : mvhdDate(u);
+  }
+  return found || nameDate(file.name);
+}
+async function videoThumb(file) {
+  const url = URL.createObjectURL(file), v = document.createElement('video');
+  v.muted = true; v.playsInline = true; v.preload = 'auto';
+  v.style.cssText = 'position:fixed;left:-10000px;width:10px';
+  const wait = name => new Promise((ok, ng) => {
+    const t = setTimeout(ng, 8000);
+    v.addEventListener(name, () => { clearTimeout(t); ok(); }, { once: true });
+  });
+  try {
+    const loaded = wait('loadeddata');
+    document.body.append(v); v.src = url; v.load();
+    v.play().then(() => v.pause()).catch(() => {});
+    await loaded;
+    v.pause();
+    const seeked = wait('seeked');
+    v.currentTime = Math.min(0.5, (v.duration || 1) / 2);
+    await seeked;
+    return square(v, v.videoWidth, v.videoHeight);
+  } catch { return null; } finally { v.remove(); URL.revokeObjectURL(url); }
+}
+function square(src, w, h) {
+  if (!w || !h) return null;
+  const c = document.createElement('canvas'); c.width = c.height = 240;
+  const s = Math.min(w, h);
+  c.getContext('2d').drawImage(src, (w - s) / 2, (h - s) / 2, s, s, 0, 0, 240, 240);
+  return c.toDataURL('image/jpeg', 0.7);
+}
 async function thumb(file) {
+  if (file.type.startsWith('video/')) return videoThumb(file);
   if (!file.type.startsWith('image/')) return null;
   const url = URL.createObjectURL(file);
   try {
     const img = new Image(); img.src = url; await img.decode();
-    const c = document.createElement('canvas'); c.width = c.height = 240;
-    const s = Math.min(img.naturalWidth, img.naturalHeight);
-    c.getContext('2d').drawImage(img, (img.naturalWidth - s) / 2, (img.naturalHeight - s) / 2, s, s, 0, 0, 240, 240);
-    return c.toDataURL('image/jpeg', 0.7);
+    return square(img, img.naturalWidth, img.naturalHeight);
   } catch { return null; } finally { URL.revokeObjectURL(url); }
 }
 async function addFile(key, file) {
@@ -63,7 +141,11 @@ async function addFile(key, file) {
     const box = await seal(key, await file.slice(i * CHUNK, (i + 1) * CHUNK).arrayBuffer(), `${id}:${i}:${count}`);
     const t = db.transaction('chunks', 'readwrite'); t.objectStore('chunks').put(box, `${id}:${i}`); await done(t);
   }
-  const info = { name: file.name, type: file.type, date: Date.now(), count, thumb: await thumb(file) };
+  const info = { name: file.name, type: file.type, date: Date.now(), count, v: 2,
+    taken: await takenDate(file) || file.lastModified, thumb: await thumb(file) };
+  await saveMeta(key, id, info);
+}
+async function saveMeta(key, id, info) {
   const box = await seal(key, enc.encode(JSON.stringify(info)), id);
   const t = db.transaction('meta', 'readwrite'); t.objectStore('meta').put(box, id); await done(t);
 }
@@ -71,7 +153,7 @@ async function list() {
   const key = master, s = db.transaction('meta').objectStore('meta');
   const [ids, boxes] = await Promise.all([req(s.getAllKeys()), req(s.getAll())]);
   const items = await Promise.all(ids.map(async (id, i) => ({ id, ...JSON.parse(dec.decode(await unseal(key, boxes[i], id))) })));
-  return items.sort((a, b) => b.date - a.date);
+  return items.sort((a, b) => (b.taken || b.date) - (a.taken || a.date));
 }
 async function render() {
   const s = session, items = await list();
@@ -85,12 +167,38 @@ async function render() {
   }));
   $('status').textContent = `${items.length}件`;
 }
-async function view(m) {
-  const s = session, key = master, parts = [];
+async function load(key, m) {
+  const parts = [];
   for (let i = 0; i < m.count; i++) parts.push(await unseal(key, await get('chunks', `${m.id}:${i}`), `${m.id}:${i}:${m.count}`));
+  return new File(parts, m.name, { type: m.type });
+}
+// 以前に追加した分の撮影日時とサムネイルを埋める
+let upgrading = false;
+async function upgrade() {
+  if (upgrading || !master) return;
+  upgrading = true;
+  const s = session, key = master;
+  try {
+    const old = (await list()).filter(m => m.v !== 2);
+    for (let n = 0; n < old.length && s === session; n++) {
+      $('status').textContent = `日時とサムネイルを読み取り中 ${n + 1}/${old.length}`;
+      try {
+        const { id, ...info } = old[n], file = await load(key, old[n]);
+        info.taken = await takenDate(file);
+        info.thumb = info.thumb || await thumb(file);
+        if (s !== session) break;
+        if (info.thumb || !info.type.startsWith('video/')) info.v = 2;
+        await saveMeta(key, id, info);
+      } catch (err) { console.warn(err); }
+    }
+    if (old.length && s === session) await render();
+  } finally { upgrading = false; }
+  if (s !== session && master) upgrade();
+}
+async function view(m) {
+  const s = session, key = master, file = await load(key, m);
   if (s !== session) return;
   closeViewer();
-  const file = new File(parts, m.name, { type: m.type });
   const url = URL.createObjectURL(file); urls.push(url);
   const kind = m.type.split('/')[0];
   const el = document.createElement(kind === 'video' ? 'video' : kind === 'audio' ? 'audio' : kind === 'image' ? 'img' : 'p');
@@ -123,7 +231,7 @@ $('go').onclick = async () => {
     fails = 0; $('msg').textContent = ''; $('pass').value = $('pass2').value = '';
     $('gate').hidden = true; $('app').hidden = false;
     navigator.storage?.persist?.();
-    await gate(); await render();
+    await gate(); await render(); upgrade().catch(console.warn);
   } catch (err) {
     console.warn(err);
     fails++; await new Promise(r => setTimeout(r, Math.min(fails * 1000, 15000)));
