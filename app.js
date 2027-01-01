@@ -31,8 +31,9 @@ async function create(pass) {
   const inner = await seal(await passKey(pass, salt), raw);
   const packed = new Uint8Array(12 + inner.ct.byteLength);
   packed.set(inner.iv); packed.set(new Uint8Array(inner.ct), 12);
+  const outer = await seal(device, packed);
   const t = db.transaction('conf', 'readwrite');
-  t.objectStore('conf').put({ device, salt, outer: await seal(device, packed) }, 'main');
+  t.objectStore('conf').put({ device, salt, outer }, 'main');
   await done(t);
   master = await masterFrom(raw);
   raw.fill(0);
@@ -121,9 +122,10 @@ $('go').onclick = async () => {
     $('gate').hidden = true; $('app').hidden = false;
     navigator.storage?.persist?.();
     await gate(); await render();
-  } catch {
+  } catch (err) {
+    console.warn(err);
     fails++; await new Promise(r => setTimeout(r, Math.min(fails * 1000, 15000)));
-    $('msg').textContent = '開けませんでした';
+    $('msg').textContent = `${first ? '作成できませんでした' : '開けませんでした'}（${err.name}）`;
   }
   $('go').disabled = false;
 };
